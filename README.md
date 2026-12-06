@@ -6,10 +6,14 @@
 
 **Resume last night's Claude Code session from any terminal, by name.**
 
-[![Licence: MIT](https://img.shields.io/github/license/M-Pineapple/seashell)](LICENSE)
-[![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://www.swift.org)
-[![Stars](https://img.shields.io/github/stars/M-Pineapple/seashell)](https://github.com/M-Pineapple/seashell/stargazers)
+[![Release](https://img.shields.io/github/v/release/M-Pineapple/seashell)](https://github.com/M-Pineapple/seashell/releases/latest)
 [![M-Pineapple/seashell MCP server](https://glama.ai/mcp/servers/M-Pineapple/seashell/badges/score.svg)](https://glama.ai/mcp/servers/M-Pineapple/seashell)
+[![CI](https://img.shields.io/github/actions/workflow/status/M-Pineapple/seashell/ci.yml?label=CI)](https://github.com/M-Pineapple/seashell/actions/workflows/ci.yml)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)](https://developer.apple.com/macos/)
+[![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://www.swift.org)
+[![Licence: MIT](https://img.shields.io/github/license/M-Pineapple/seashell)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/M-Pineapple/seashell)](https://github.com/M-Pineapple/seashell/stargazers)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/M-Pineapple/seashell)
 
 An MCP server + shell toolkit that bridges [Wave Terminal](https://github.com/wavetermdev/waveterm), Claude Desktop, and Claude Code — turning multi-tab terminal work into seamless AI-collaborative coding.
 
