@@ -4,6 +4,19 @@ Notable changes to SeaShell are listed here. Earlier releases are on the [GitHub
 
 ## [Unreleased]
 
+## [2.2.6] - 2026-12-16
+
+### Added
+
+- Linux build support, `Dockerfile`, and container usage documentation (#11, #13).
+- GitHub Actions build and test workflow (#14).
+- `SECURITY.md` with private vulnerability reporting instructions and secret-tool boundaries.
+- Prebuilt universal macOS release binary and Homebrew formula support.
+
+### Fixed
+
+- Exit cleanly with status 0 on `stdin` EOF and `SIGTERM` (#12).
+
 ## [2.2.5] - 2026-10-15
 
 ### Security
@@ -30,6 +43,7 @@ If you relied on reading secret values through the MCP server, set `SEASHELL_ALL
 - Secret tools require `approved=true` and a non-empty `reason`.
 - `wave_secret_get` returns the plaintext value only when `SEASHELL_ALLOW_SECRET_READ=1` is set in the server environment.
 
+[2.2.6]: https://github.com/M-Pineapple/seashell/compare/v2.2.5...v2.2.6
 [2.2.5]: https://github.com/M-Pineapple/seashell/compare/v2.2.4...v2.2.5
 [2.2.4]: https://github.com/M-Pineapple/seashell/compare/v2.2.3...v2.2.4
 [2.2.3]: https://github.com/M-Pineapple/seashell/compare/v2.2.2...v2.2.3

@@ -491,6 +491,6 @@ Thank you for considering supporting my work! 🙏
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Provided "as is", without warranty or support obligation. Report security issues privately via [SECURITY.md](SECURITY.md).
 
 Built with 🐚 by Pineapple 🍍
