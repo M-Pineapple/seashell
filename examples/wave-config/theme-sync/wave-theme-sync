@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 SETTINGS = os.path.expanduser("~/.config/waveterm/settings.json")
-LIGHT_THEME = "github-light"
+LIGHT_THEME = "solarized-light"   # Ethan Schoonover's classic, optimized for daytime
 DARK_THEME = "dracula"
 
 
