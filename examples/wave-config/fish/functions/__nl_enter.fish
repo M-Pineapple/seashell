@@ -45,9 +45,32 @@ function __nl_enter --description 'Enter key handler: NL routing with spinner + 
         set resume_target (string replace -ri '^resume\s+' '' -- $trimmed)
     else if string match -qr -- '(^|.*\b)(go back to |pick up |switch back to |switch to ) ' $trimmed_lc
         set resume_target (string replace -ri '^.*\b(go back to|pick up|switch back to|switch to)\s+' '' -- $trimmed)
+    # "Current context" patterns: no specific project named, user wants to
+    # resume the most recent session for $PWD. We use the sentinel value
+    # "<<current>>" so the lookup branch knows to skip name resolution and
+    # just exec `claude --continue` (which resumes the latest .jsonl in cwd).
+    else if string match -qr -- '\b(continue|resume) (our|the|my|this) (coding )?(session|conversation|work|chat)\b' $trimmed_lc
+        set resume_target "<<current>>"
+    else if string match -qr -- '\b(resume|pick up|continue) (here|from where we left off|where we left off)\b' $trimmed_lc
+        set resume_target "<<current>>"
+    else if string match -qr -- '^(let.?s? )?keep going$' $trimmed_lc
+        set resume_target "<<current>>"
     end
 
     if test -n "$resume_target"
+        # Sentinel: "<<current>>" means "no project name was specified, just
+        # resume the most recent session for $PWD." Skip name lookup entirely
+        # and exec `claude --continue`, which is exactly what we want.
+        if test "$resume_target" = "<<current>>"
+            commandline ''
+            commandline -f repaint
+            set_color cyan
+            printf '🔄 Continuing latest session in %s...' (basename -- $PWD)
+            set_color normal
+            echo ""
+            exec claude --continue
+        end
+
         # Cleanup order matters: punctuation FIRST (otherwise the suffix-strip
         # regex's `$` anchor doesn't match through trailing dots/exclamations),
         # then "called/named X" tails (drops noise like "my Python project
