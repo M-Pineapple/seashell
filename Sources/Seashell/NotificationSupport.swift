@@ -43,16 +43,13 @@ func sendMacOSNotification(title: String, message: String, sound: Bool = true, l
 
     let script = "display notification \"\(escapedMessage)\" with title \"\(escapedTitle)\"\(soundClause)"
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-    process.arguments = ["-e", script]
-    process.standardOutput = Pipe()
-    process.standardError = Pipe()
-
     do {
-        try process.run()
-        process.waitUntilExit()
-        if process.terminationStatus == 0 {
+        let result = try ProcessRunner.runSync(
+            executablePath: "/usr/bin/osascript",
+            arguments: ["-e", script],
+            timeout: 10
+        )
+        if !result.timedOut && result.exitCode == 0 {
             logger.debug("macOS notification sent: \(title)")
         } else {
             logger.warning("osascript notification returned non-zero exit code")
@@ -96,9 +93,7 @@ func handleSetNotificationPreference(params: CallTool.Parameters, logger: Logger
         if let v = arguments["sound"] ?? arguments["sound_enabled"], case .bool(let b) = v { soundEnabled = b }
         if let v = arguments["notify_on_success"] ?? arguments["show_on_success"], case .bool(let b) = v { showOnSuccess = b }
         if let v = arguments["notify_on_failure"] ?? arguments["show_on_failure"], case .bool(let b) = v { showOnFailure = b }
-        if let v = arguments["minimum_duration"], case .double(let n) = v { minimumDuration = n }
-        // Also handle integer values for minimum_duration
-        if minimumDuration == nil, let v = arguments["minimum_duration"], case .int(let n) = v { minimumDuration = TimeInterval(n) }
+        if let n = doubleArgument(arguments, "minimum_duration") { minimumDuration = n }
 
         // Handle "show" action — just display current prefs
         if let action = arguments["action"], case .string(let actionStr) = action, actionStr == "show" {

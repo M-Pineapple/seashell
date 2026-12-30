@@ -199,32 +199,26 @@ func handleExecutePipeline(params: CallTool.Parameters, logger: Logger, config: 
 
 /// Execute a command directly and return result (internal helper)
 private func executeCommandDirect(command: String, workingDirectory: String?, logger: Logger) async -> (output: String, error: String, exitCode: Int32) {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/bash")
-    process.arguments = ["-c", command]
-    
-    if let workDir = workingDirectory {
-        process.currentDirectoryURL = URL(fileURLWithPath: workDir)
-    }
-    
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-    
     do {
-        try process.run()
-        process.waitUntilExit()
-        
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        
-        let output = String(data: outputData, encoding: .utf8) ?? ""
-        let error = String(data: errorData, encoding: .utf8) ?? ""
-        
-        return (output.trimmingCharacters(in: .whitespacesAndNewlines),
-                error.trimmingCharacters(in: .whitespacesAndNewlines),
-                process.terminationStatus)
+        let result = try await ProcessRunner.run(
+            executablePath: "/bin/bash",
+            arguments: ["-c", command],
+            currentDirectory: workingDirectory,
+            timeout: 300
+        )
+        if result.timedOut {
+            logger.warning("Pipeline step timed out after 300s: \(command)")
+            return (
+                result.stdout.trimmingCharacters(in: .whitespacesAndNewlines),
+                "Command timed out after 300s",
+                -1
+            )
+        }
+        return (
+            result.stdout.trimmingCharacters(in: .whitespacesAndNewlines),
+            result.stderr.trimmingCharacters(in: .whitespacesAndNewlines),
+            result.exitCode
+        )
     } catch {
         logger.error("Failed to execute command: \(error)")
         return ("", error.localizedDescription, -1)
@@ -295,6 +289,13 @@ private func formatPipelineResult(results: [PipelineStepResult], totalDuration: 
 
 // MARK: - Output Streaming Mode
 
+/// Parse `update_interval` and `max_duration` arguments for `execute_with_streaming`.
+func parseStreamingTimingArguments(_ arguments: [String: MCP.Value]?) -> (updateInterval: Int, maxDuration: Int) {
+    let updateInterval = max(1, intArgument(arguments, "update_interval") ?? 2)
+    let maxDuration = max(1, intArgument(arguments, "max_duration") ?? 120)
+    return (updateInterval, maxDuration)
+}
+
 /// Execute with streaming output updates
 func handleExecuteWithStreaming(params: CallTool.Parameters, logger: Logger, config: Configuration) async throws -> CallTool.Result {
     guard let arguments = params.arguments,
@@ -312,21 +313,9 @@ func handleExecuteWithStreaming(params: CallTool.Parameters, logger: Logger, con
         workingDirectory = dirString
     }
     
-    // Get update interval (default 2 seconds)
-    var updateInterval: Int = 2
-    if let interval = arguments["update_interval"],
-       case .string(let intervalStr) = interval,
-       let intervalInt = Int(intervalStr) {
-        updateInterval = intervalInt
-    }
-    
-    // Get max duration (default 120 seconds)
-    var maxDuration: Int = 120
-    if let maxDur = arguments["max_duration"],
-       case .string(let maxDurStr) = maxDur,
-       let maxDurInt = Int(maxDurStr) {
-        maxDuration = maxDurInt
-    }
+    let timing = parseStreamingTimingArguments(arguments)
+    let updateInterval = timing.updateInterval
+    let maxDuration = timing.maxDuration
     
     let streamFull = workingDirectory.map { "cd \"\($0)\" && \(commandString)" } ?? commandString
     if config.isCommandBlocked(commandString) || config.isCommandBlocked(streamFull) {

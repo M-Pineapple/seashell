@@ -83,36 +83,26 @@ func createAppleScript(for terminal: TerminalConfig.TerminalType, command: Strin
 /// Returns (success: Bool, output: String, exitCode: Int32)
 func executeWaveCommand(command: String, commandId: String, workingDirectory: String?, logger: Logging.Logger) -> (Bool, String, Int32) {
     let outputFile = "\(SeashellTemp.dir)/seashell_output_\(commandId).json"
-    let stdoutFile = "\(SeashellTemp.dir)/seashell_stdout_\(commandId).txt"
-    let stderrFile = "\(SeashellTemp.dir)/seashell_stderr_\(commandId).txt"
 
-    // Build shell command that redirects output to files
     let cdPrefix = workingDirectory.map { "cd \"\($0)\" && " } ?? ""
-    let shellCommand = "\(cdPrefix)(\(command)) > \"\(stdoutFile)\" 2> \"\(stderrFile)\""
+    let shellCommand = "\(cdPrefix)(\(command))"
 
     logger.info("Wave execute (sync): \(shellCommand)")
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = ["-c", shellCommand]
-    process.standardInput = FileHandle.nullDevice
-    process.standardOutput = FileHandle.nullDevice
-    process.standardError = FileHandle.nullDevice
-
+    let procResult: ProcessResult
     do {
-        try process.run()
-        process.waitUntilExit()
+        procResult = try ProcessRunner.runSync(
+            executablePath: "/bin/sh",
+            arguments: ["-c", shellCommand],
+            timeout: 300
+        )
     } catch {
         return (false, "Failed to launch process: \(error.localizedDescription)", -1)
     }
 
-    let exitCode = process.terminationStatus
-    let stdout = (try? String(contentsOfFile: stdoutFile, encoding: .utf8)) ?? ""
-    let stderr = (try? String(contentsOfFile: stderrFile, encoding: .utf8)) ?? ""
-
-    // Clean up temp files
-    try? FileManager.default.removeItem(atPath: stdoutFile)
-    try? FileManager.default.removeItem(atPath: stderrFile)
+    let exitCode = procResult.exitCode
+    let stdout = procResult.stdout
+    let stderr = procResult.timedOut ? "Command timed out after 300s" : procResult.stderr
 
     // Write JSON result file
     let result: [String: Any] = [
@@ -129,7 +119,7 @@ func executeWaveCommand(command: String, commandId: String, workingDirectory: St
     }
 
     let combinedOutput = stderr.isEmpty ? stdout : "\(stdout)\n\(stderr)"
-    return (exitCode == 0, combinedOutput.trimmingCharacters(in: .whitespacesAndNewlines), exitCode)
+    return (exitCode == 0 && !procResult.timedOut, combinedOutput.trimmingCharacters(in: .whitespacesAndNewlines), exitCode)
 }
 
 /// Create output capture script

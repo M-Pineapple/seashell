@@ -14,9 +14,7 @@ func handleListRecentCommands(params: CallTool.Parameters, logger: Logger) async
     var searchQuery: String? = nil
     
     if let arguments = params.arguments {
-        if let limitValue = arguments["limit"],
-           case .string(let limitStr) = limitValue,
-           let parsedLimit = Int(limitStr) {
+        if let parsedLimit = intArgument(arguments, "limit") {
             limit = min(max(parsedLimit, 1), 50) // Clamp between 1-50
         }
         
@@ -266,22 +264,17 @@ private func checkTerminalAvailability() async -> (status: String, detail: Strin
     return appRunning
     """
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-    process.arguments = ["-e", script]
-
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-
     do {
-        try process.run()
-        process.waitUntilExit()
+        let result = try await ProcessRunner.run(
+            executablePath: "/usr/bin/osascript",
+            arguments: ["-e", script],
+            timeout: 10
+        )
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let combined = result.stdout.isEmpty ? result.stderr : result.stdout
+        let output = combined.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if output == "true" {
+        if !result.timedOut && output == "true" {
             return ("✅", "\(preferredTerminal.rawValue) detected and running")
         } else {
             return ("⚠️", "\(preferredTerminal.rawValue) not running (commands may fail)")

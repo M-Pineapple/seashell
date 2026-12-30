@@ -64,20 +64,13 @@ func handleCaptureEnvironment(params: CallTool.Parameters, logger: Logger) async
     }
     script += "env | sort"
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/bash")
-    process.arguments = ["-c", script]
-
-    let outputPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = Pipe()
-
     do {
-        try process.run()
-        process.waitUntilExit()
-
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: outputData, encoding: .utf8) ?? ""
+        let result = try await ProcessRunner.run(
+            executablePath: "/bin/bash",
+            arguments: ["-c", script],
+            timeout: 30
+        )
+        let output = result.stdout
 
         // Parse environment variables
         var variables: [String: String] = [:]

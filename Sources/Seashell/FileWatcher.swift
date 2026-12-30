@@ -184,7 +184,7 @@ actor FileWatcher {
         debounceSeconds: Double,
         extensions: [String]?,
         watchPath: String
-    ) {
+    ) async {
         // Debounce — skip if triggered too recently
         if let lastTriggered = activeWatches[ruleId]?.lastTriggered {
             let elapsed = Date().timeIntervalSince(lastTriggered)
@@ -219,29 +219,19 @@ actor FileWatcher {
 
         logger.info("FileWatcher: Change detected in '\(watchPath)' — executing: \(command)")
 
-        // Execute the command
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = ["-c", command]
-
-        if let workDir = workingDirectory {
-            process.currentDirectoryURL = URL(fileURLWithPath: workDir)
-        }
-
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
         do {
-            try process.run()
-            process.waitUntilExit()
+            let result = try await ProcessRunner.run(
+                executablePath: "/bin/bash",
+                arguments: ["-c", command],
+                currentDirectory: workingDirectory,
+                timeout: 120
+            )
 
-            let output = String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            let error = String(data: errorPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            let exitCode = process.terminationStatus
+            let output = result.stdout
+            let error = result.timedOut ? "Command timed out after 120s" : result.stderr
+            let exitCode = result.exitCode
 
-            if exitCode == 0 {
+            if exitCode == 0 && !result.timedOut {
                 logger.info("FileWatcher: Command succeeded (exit 0)")
                 if !output.isEmpty {
                     logger.info("FileWatcher output: \(output.prefix(500))")
@@ -255,7 +245,7 @@ actor FileWatcher {
 
             // Send macOS notification for completed watch commands
             sendMacOSNotification(
-                title: exitCode == 0 ? "✅ Watch triggered" : "❌ Watch failed",
+                title: (exitCode == 0 && !result.timedOut) ? "✅ Watch triggered" : "❌ Watch failed",
                 message: "\(command)\nExit code: \(exitCode)",
                 logger: logger
             )
@@ -327,38 +317,32 @@ enum FileWatcherError: Swift.Error, LocalizedError {
 
 // MARK: - MCP Tool Handlers
 
-/// Add a file watcher rule
-func handleAddFileWatch(params: CallTool.Parameters, logger: Logger) async -> CallTool.Result {
-    #if !canImport(Darwin)
-    return CallTool.Result(
-        content: [.text("This tool needs macOS. It isn't available on Linux.")],
-        isError: true
-    )
-    #endif
-    guard let arguments = params.arguments,
+/// Parsed arguments for `add_file_watch`.
+struct ParsedFileWatchArguments {
+    let path: String
+    let command: String
+    let extensions: [String]?
+    let debounceSeconds: Double
+    let workingDirectory: String?
+    let label: String?
+}
+
+func parseAddFileWatchArguments(_ arguments: [String: MCP.Value]?) -> ParsedFileWatchArguments? {
+    guard let arguments = arguments,
           let pathValue = arguments["path"],
           case .string(let path) = pathValue,
           let commandValue = arguments["command"],
           case .string(let command) = commandValue else {
-        return CallTool.Result(
-            content: [.text("❌ Missing required parameters: 'path' and 'command'")],
-            isError: true
-        )
+        return nil
     }
 
-    // Optional parameters
     var extensions: [String]? = nil
     if let extValue = arguments["file_extensions"],
        case .array(let extArray) = extValue {
         extensions = extArray.compactMap { if case .string(let s) = $0 { return s } else { return nil } }
     }
 
-    var debounce: Double = 2.0
-    if let debounceValue = arguments["debounce_seconds"],
-       case .string(let debounceStr) = debounceValue,
-       let d = Double(debounceStr) {
-        debounce = d
-    }
+    let debounce = doubleArgument(arguments, "debounce_seconds") ?? 2.0
 
     var workDir: String? = nil
     if let dirValue = arguments["working_directory"],
@@ -371,6 +355,38 @@ func handleAddFileWatch(params: CallTool.Parameters, logger: Logger) async -> Ca
        case .string(let l) = labelValue {
         label = l
     }
+
+    return ParsedFileWatchArguments(
+        path: path,
+        command: command,
+        extensions: extensions,
+        debounceSeconds: debounce,
+        workingDirectory: workDir,
+        label: label
+    )
+}
+
+/// Add a file watcher rule
+func handleAddFileWatch(params: CallTool.Parameters, logger: Logger) async -> CallTool.Result {
+    #if !canImport(Darwin)
+    return CallTool.Result(
+        content: [.text("This tool needs macOS. It isn't available on Linux.")],
+        isError: true
+    )
+    #endif
+    guard let parsed = parseAddFileWatchArguments(params.arguments) else {
+        return CallTool.Result(
+            content: [.text("❌ Missing required parameters: 'path' and 'command'")],
+            isError: true
+        )
+    }
+
+    let path = parsed.path
+    let command = parsed.command
+    let extensions = parsed.extensions
+    let debounce = parsed.debounceSeconds
+    let workDir = parsed.workingDirectory
+    let label = parsed.label
 
     let rule = FileWatcher.WatchRule(
         path: path,
