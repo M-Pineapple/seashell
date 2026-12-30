@@ -4,6 +4,24 @@ Notable changes to SeaShell are listed here. Earlier releases are on the [GitHub
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-30
+
+### Added
+
+- `seashell setup` (idempotent, backup-first setup helper with `--dry-run`, safe JSON merges, and zero dotfile clobbering) and `seashell doctor` (read-only diagnostics for config, Wave CLI/config/helper, MCP registrations, hooks, daemon, and session providers) (#20, #25).
+- Pluggable `SessionProvider` protocol in `read_session_transcript` with built-in discovery for Claude Code, Codex CLI, Cursor, and Gemini / Antigravity sessions (#20, #25).
+- Current-session continue phrases and `solarized-light` light theme in `examples/wave-config` (#24).
+- "Who is this for?" persona guide and guided setup documentation in `README.md` (#20, #25).
+
+### Security
+
+- Prevent OpenSSH option injection by rejecting leading-hyphen, whitespace, and control-character SSH targets and passing `-l <username> -- <host> <command>` to `/usr/bin/ssh` (#22, #25).
+
+### Fixed
+
+- Prevent subprocess pipe-buffer deadlocks on large outputs (>64 KB) with a shared concurrent-draining `ProcessRunner`, and enforce overall execution timeouts on SSH commands (#21, #25).
+- Accept JSON numbers (`.int`, `.double`) in addition to strings across numeric MCP tool parameters (`port`, `timeout`, `debounce_seconds`, `update_interval`, `max_duration`, `inactive_minutes`, `limit`, `minimum_duration`), and route `EADDRINUSE` port-conflict diagnostics to `stderr` instead of `stdout` (#23, #25).
+
 ## [2.2.6] - 2026-12-16
 
 ### Added
@@ -43,6 +61,7 @@ If you relied on reading secret values through the MCP server, set `SEASHELL_ALL
 - Secret tools require `approved=true` and a non-empty `reason`.
 - `wave_secret_get` returns the plaintext value only when `SEASHELL_ALLOW_SECRET_READ=1` is set in the server environment.
 
+[2.3.0]: https://github.com/M-Pineapple/seashell/compare/v2.2.6...v2.3.0
 [2.2.6]: https://github.com/M-Pineapple/seashell/compare/v2.2.5...v2.2.6
 [2.2.5]: https://github.com/M-Pineapple/seashell/compare/v2.2.4...v2.2.5
 [2.2.4]: https://github.com/M-Pineapple/seashell/compare/v2.2.3...v2.2.4
