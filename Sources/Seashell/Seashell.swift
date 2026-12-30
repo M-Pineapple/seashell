@@ -45,7 +45,7 @@ struct Seashell: AsyncParsableCommand {
             Run without a subcommand to start the MCP stdio server, or run
             `seashell setup` / `seashell doctor` to configure and verify your environment.
 
-            Version 2.2.6: Wave Terminal integration with direct execution!
+            Version 2.3.0: Guided setup/doctor, multi-provider session discovery, and subprocess/SSH hardening!
             """,
         subcommands: [DoctorCommand.self, SetupCommand.self]
     )
@@ -116,7 +116,7 @@ struct Seashell: AsyncParsableCommand {
         let _ = logLevel != "info" ? logLevel : config.logging.level
         
         if verbose {
-            logger.info("Starting Seashell MCP Server v2.2.6...")
+            logger.info("Starting Seashell MCP Server v2.3.0...")
             logger.info("Port: \(actualPort)")
             logger.info("Two-way communication: ENABLED")
             logger.info("Configuration loaded from: \(ConfigurationManager.configDirectoryPath)")
@@ -131,7 +131,7 @@ struct Seashell: AsyncParsableCommand {
         // Create the MCP server
         let server = Server(
             name: "Seashell",
-            version: "2.2.6",
+            version: "2.3.0",
             capabilities: .init(
                 tools: .init(listChanged: false)
             )
