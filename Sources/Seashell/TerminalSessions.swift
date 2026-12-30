@@ -245,30 +245,24 @@ private func closeTabAppleScript(for terminal: TerminalConfig.TerminalType) -> S
 // MARK: - AppleScript Execution Helper
 
 @discardableResult
-private func executeAppleScript(_ script: String, logger: Logger) -> (success: Bool, output: String) {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-    process.arguments = ["-e", script]
-
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-
+private func executeAppleScript(_ script: String, logger: Logger) async -> (success: Bool, output: String) {
     do {
-        try process.run()
-        process.waitUntilExit()
+        let result = try await ProcessRunner.run(
+            executablePath: "/usr/bin/osascript",
+            arguments: ["-e", script],
+            timeout: 15
+        )
 
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: outputData, encoding: .utf8) ?? ""
-        let error = String(data: errorData, encoding: .utf8) ?? ""
+        if result.timedOut {
+            logger.warning("AppleScript timed out after 15s")
+            return (false, "AppleScript timed out after 15s")
+        }
 
-        if process.terminationStatus == 0 {
-            return (true, output.trimmingCharacters(in: .whitespacesAndNewlines))
+        if result.exitCode == 0 {
+            return (true, result.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
         } else {
-            logger.warning("AppleScript failed: \(error)")
-            return (false, error.trimmingCharacters(in: .whitespacesAndNewlines))
+            logger.warning("AppleScript failed: \(result.stderr)")
+            return (false, result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     } catch {
         logger.error("Failed to execute AppleScript: \(error)")
@@ -311,7 +305,7 @@ func handleOpenTerminalTab(params: CallTool.Parameters, logger: Logger) async ->
 
     // Open new tab
     let script = newTabAppleScript(for: terminal)
-    let result = executeAppleScript(script, logger: logger)
+    let result = await executeAppleScript(script, logger: logger)
 
     guard result.success else {
         return CallTool.Result(
@@ -323,7 +317,7 @@ func handleOpenTerminalTab(params: CallTool.Parameters, logger: Logger) async ->
     // Optionally send an initial command (e.g. cd to directory)
     if let dirArg = arguments["directory"], case .string(let dir) = dirArg {
         let cdScript = keystrokeSendToCurrentTab(terminal: terminal, command: "cd \"\(dir)\"")
-        executeAppleScript(cdScript, logger: logger)
+        await executeAppleScript(cdScript, logger: logger)
         // Small delay for cd to complete
         try? await Task.sleep(nanoseconds: 500_000_000)
     }
@@ -392,7 +386,7 @@ func handleSendToSession(params: CallTool.Parameters, logger: Logger) async -> C
         script = keystrokeSendToCurrentTab(terminal: terminal, command: command)
     }
 
-    let result = executeAppleScript(script, logger: logger)
+    let result = await executeAppleScript(script, logger: logger)
 
     guard result.success else {
         return CallTool.Result(
@@ -476,7 +470,7 @@ func handleCloseSession(params: CallTool.Parameters, logger: Logger) async -> Ca
     if closeTab, let terminal = TerminalConfig.TerminalType(rawValue: session.terminal) {
         logger.info("Closing terminal tab for session: \(name)")
         let script = closeTabAppleScript(for: terminal)
-        executeAppleScript(script, logger: logger)
+        await executeAppleScript(script, logger: logger)
     }
 
     return CallTool.Result(
@@ -492,13 +486,7 @@ func handleCloseSession(params: CallTool.Parameters, logger: Logger) async -> Ca
 /// Handle cleanup_sessions tool — remove stale sessions and optionally close their tabs
 func handleCleanupSessions(params: CallTool.Parameters, logger: Logger) async -> CallTool.Result {
     // Default: 30 minutes of inactivity = stale
-    var staleMinutes: Double = 30
-    if let arguments = params.arguments,
-       let minutesValue = arguments["inactive_minutes"],
-       case .string(let minsStr) = minutesValue,
-       let mins = Double(minsStr) {
-        staleMinutes = mins
-    }
+    let staleMinutes: Double = doubleArgument(params.arguments, "inactive_minutes") ?? 30
 
     var closeTabs = true
     if let arguments = params.arguments,
@@ -525,7 +513,7 @@ func handleCleanupSessions(params: CallTool.Parameters, logger: Logger) async ->
         for session in removed {
             if let terminal = TerminalConfig.TerminalType(rawValue: session.terminal) {
                 let script = closeTabAppleScript(for: terminal)
-                executeAppleScript(script, logger: logger)
+                await executeAppleScript(script, logger: logger)
                 // Brief delay between tab closes to avoid AppleScript race conditions
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }

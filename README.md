@@ -45,23 +45,31 @@ The container speaks MCP over stdin/stdout and needs no network or credentials.
 git clone https://github.com/M-Pineapple/seashell ~/Github/seashell
 cd ~/Github/seashell && ./build.sh
 
-# 2. Connect Claude and install `hey`
-#    Register the MCP server (Desktop config and/or `claude mcp add`. See Installation.)
-cd examples/wave-config && ./install.sh
-claude auth login
+# 2. Run the backup-first setup helper and verify your environment
+.build/release/seashell setup --dry-run   # preview changes first
+.build/release/seashell setup             # register MCP, wire hooks, install CLI scripts
+.build/release/seashell doctor            # read-only health check
 
-# 3. Resume a session
+# 3. Sign in to Claude (or use your preferred coding CLI) and resume a session
+claude auth login
 hey continue with <some-project>
 ```
 
-Hooks, the optional daemon, and `hey what's the latest in <project>?` are in [Installation](#installation).
+The optional fish/fastfetch/theme-sync bundle (`examples/wave-config/install.sh`) and autonomous daemon (`examples/seashell-daemon/install.sh` or `seashell setup --with-daemon`) are in [Installation](#installation).
+
+## Who is this for?
+
+- **Wave Terminal power users** who juggle multiple repos across tabs and want AI tools that can inspect scrollback, open previews, and run commands directly in Wave without copy-pasting.
+- **Developers switching between GUI chats and terminal agents** — start a deep refactor in Claude Desktop's Code mode, pick up the exact same conversation in a fresh Wave block the next morning with `hey continue with <project>`.
+- **Multi-agent coding workflows** — `read_session_transcript` discovers sessions across **Claude Code**, **Codex CLI**, **Cursor**, and **Gemini / Antigravity** behind a pluggable provider layer, so any MCP client can peek at recent project progress without switching tools.
+- **Engineers who want asynchronous handoffs** — leave a note from any shell with `seashell-msg` / `seashell-ask` and let your MCP host (or the optional local daemon) answer in the right project directory.
 
 ## What it is
 
 SeaShell is a [Model Context Protocol](https://modelcontextprotocol.io) server (Swift) plus a small set of shell commands that together give you three things:
 
 1. **Cross-terminal asynchronous messages.** Leave a note for Claude from any Wave Terminal block; pick up the answer in another. `seashell-msg`, `seashell-ask`.
-2. **Resume any Claude Code session by name.** Walk away from a deep coding session in Claude Desktop's Code mode last night, open Wave this morning, type `hey continue with <project>` — same conversation, same memory. `hey`, `seashell-sessions`.
+2. **Resume & inspect coding sessions by name.** Walk away from a deep coding session last night, open Wave this morning, type `hey continue with <project>` — same conversation, same memory (`hey`, `seashell-sessions`). Peek at recent turns from Claude Code, Codex CLI, Cursor, or Gemini / Antigravity sessions via `read_session_transcript`.
 3. **Optional autonomous responses via a daemon.** Without you ever touching a chat, a small daemon spawns `claude -p` in the right project directory and answers your inbox. Uses your Claude subscription — no API key.
 
 All three compose. You can mix-and-match.
@@ -85,6 +93,20 @@ That's a fresh terminal. **Same conversation history** as last night's Claude De
 Each project has a **pinned primary session** at `<project>/.seashell-inbox/primary-session.txt`, so `hey continue with <project>` always lands you in the same conversation — even if you've spawned multiple parallel sessions for the same repo. The pin is set automatically the first time you `seashell-init` (largest existing session wins) or on the first `claude` startup in that directory. Re-pin any session anytime with `seashell-sessions promote <id>`.
 
 ## Installation
+
+### Guided setup (`seashell setup` & `seashell doctor`)
+
+After installing [Wave Terminal](https://www.waveterm.dev/) and building SeaShell (`./build.sh`), you can automate the safe setup steps in one idempotent command:
+
+```bash
+.build/release/seashell setup --dry-run   # inspect planned changes first
+.build/release/seashell setup             # backup-first, safe JSON merges
+.build/release/seashell doctor            # read-only check of Wave, MCP, hooks, daemon & sessions
+```
+
+`seashell setup` backs up every existing file it modifies to `~/.seashell-backups/setup-<timestamp>/`, merges only SeaShell's entries into `claude_desktop_config.json`, `~/.claude.json`, and `~/.claude/settings.json` without clobbering unrelated keys or user dotfiles (`~/.config/fish`, `~/.config/waveterm`), and installs the `~/.local/bin/` CLI helpers. Pass `--with-daemon` to also install the optional autonomous daemon, or `--json` on `doctor`/`setup` for machine-readable output.
+
+Prefer doing it step by step? Every manual step is documented below.
 
 ### 1. Install Wave Terminal
 
@@ -111,7 +133,7 @@ cd ~/Github/seashell
 
 ### 4. Register the MCP server with Claude
 
-You need to register SeaShell with **whichever Claude clients you use**. They're separate registrations.
+You can let `seashell setup` do this automatically, or register manually with **whichever Claude clients you use**. They're separate registrations.
 
 #### a) Claude Desktop
 
@@ -164,6 +186,8 @@ This snapshots your existing fish + Wave configs to `~/.seashell-backups/<timest
 - `~/Library/LaunchAgents/dev.seashell.theme-sync.plist` (auto light/dark for Wave)
 
 ### 7. (Optional) Wire the Claude Code hooks
+
+Handled automatically by `seashell setup`, or run manually:
 
 ```bash
 seashell-setup-hooks
@@ -276,7 +300,7 @@ Grouped by tier. Used by Claude (in Desktop, in `claude` REPLs, in the daemon) �
 - `read_user_inbox`, `inbox_count`, `inbox_history`, `reply_to_user`, `read_my_replies`
 
 ### Cross-session peeking (Tier A — safe)
-- `read_session_transcript` — read the most recent N turns of any project's primary session (or any session by id) without resuming it. Lets Claude Desktop answer "what's the status of project X?" by quoting the actual transcript instead of guessing.
+- `read_session_transcript` — read the most recent N turns of any project's primary session (or any session by id) without resuming it. Supports **Claude Code**, **Codex CLI**, **Cursor**, and **Gemini / Antigravity** sessions via an optional `provider` filter (`all`, `claude-code`, `codex`, `cursor`, `gemini`). Lets your MCP client answer "what's the status of project X?" by quoting the actual transcript instead of guessing.
 
 ### Direct Wave config (Tier A read / Tier B write)
 - `wave_get_settings`, `wave_set_setting`, `wave_get_widgets`, `wave_create_widget`, `wave_update_widget`, `wave_delete_widget`, `wave_get_ai_presets`, `wave_set_ai_preset`, `wave_set_theme`, `wave_set_appearance`, `wave_get_backgrounds`

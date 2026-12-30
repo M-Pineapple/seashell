@@ -37,31 +37,34 @@ func handleExecuteAndParse(params: CallTool.Parameters, logger: Logger, config: 
         fullCommand = "cd \"\(dir)\" && \(commandString)"
     }
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/bash")
-    process.arguments = ["-c", fullCommand]
-
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-
     do {
-        try process.run()
-        process.waitUntilExit()
+        let timeoutSeconds = max(config.output.captureTimeout, 1)
+        let result = try await ProcessRunner.run(
+            executablePath: "/bin/bash",
+            arguments: ["-c", fullCommand],
+            timeout: TimeInterval(timeoutSeconds)
+        )
 
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        let stdout = String(data: outputData, encoding: .utf8) ?? ""
-        let stderr = String(data: errorData, encoding: .utf8) ?? ""
-        let exitCode = process.terminationStatus
+        if result.timedOut {
+            logger.warning("Execute and parse timed out after \(timeoutSeconds)s")
+            return CallTool.Result(
+                content: [.text("❌ Execution timed out after \(timeoutSeconds)s")],
+                isError: true
+            )
+        }
 
         // Detect command type and apply parser
-        let parsed = applyParser(command: commandString, stdout: stdout, stderr: stderr, exitCode: exitCode, logger: logger)
+        let parsed = applyParser(
+            command: commandString,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            exitCode: result.exitCode,
+            logger: logger
+        )
 
         return CallTool.Result(
             content: [.text(parsed)],
-            isError: exitCode != 0
+            isError: result.exitCode != 0
         )
     } catch {
         logger.error("Execute and parse failed: \(error)")

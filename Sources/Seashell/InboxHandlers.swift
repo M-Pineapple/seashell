@@ -345,9 +345,7 @@ func handleInboxHistory(
     var projectFilter: String? = nil
 
     if let arguments = params.arguments {
-        if let v = arguments["limit"], case .string(let s) = v, let n = Int(s) {
-            limit = max(1, min(n, 100))
-        } else if let v = arguments["limit"], case .int(let n) = v {
+        if let n = intArgument(arguments, "limit") {
             limit = max(1, min(n, 100))
         }
         if let v = arguments["search"], case .string(let s) = v, !s.isEmpty {
@@ -503,9 +501,7 @@ func handleReadMyReplies(
     var projectFilter: String? = nil
 
     if let arguments = params.arguments {
-        if let v = arguments["limit"], case .string(let s) = v, let n = Int(s) {
-            limit = max(1, min(n, 100))
-        } else if let v = arguments["limit"], case .int(let n) = v {
+        if let n = intArgument(arguments, "limit") {
             limit = max(1, min(n, 100))
         }
         if let v = arguments["search"], case .string(let s) = v, !s.isEmpty {

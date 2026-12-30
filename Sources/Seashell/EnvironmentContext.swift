@@ -18,23 +18,14 @@ func handleGetEnvironmentContext(params: CallTool.Parameters, logger: Logger, co
     logger.info("Probing environment context...")
 
     // Execute the probe script directly (no terminal needed)
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/bash")
-    process.arguments = ["-c", probeScript]
-
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-
     do {
-        try process.run()
-        process.waitUntilExit()
+        let result = try await ProcessRunner.run(
+            executablePath: "/bin/bash",
+            arguments: ["-c", probeScript],
+            timeout: 30
+        )
 
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: outputData, encoding: .utf8) ?? ""
-
-        let context = parseEnvironmentOutput(output, logger: logger)
+        let context = parseEnvironmentOutput(result.stdout, logger: logger)
 
         logger.info("Environment context captured successfully")
 

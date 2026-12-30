@@ -42,8 +42,12 @@ struct Seashell: AsyncParsableCommand {
             enabling Claude to execute commands directly, manage Wave configuration,
             and control terminal blocks via the helper proxy.
 
+            Run without a subcommand to start the MCP stdio server, or run
+            `seashell setup` / `seashell doctor` to configure and verify your environment.
+
             Version 2.2.6: Wave Terminal integration with direct execution!
-            """
+            """,
+        subcommands: [DoctorCommand.self, SetupCommand.self]
     )
     
     @Option(name: [.customLong("port"), .customShort("p")], help: "Port for the command receiver (default: 9876)")
@@ -1455,14 +1459,15 @@ struct Seashell: AsyncParsableCommand {
                 ),
                 Tool(
                     name: "read_session_transcript",
-                    description: "Read the most recent N turns of a Claude Code session's transcript, without resuming it. Use this when the user asks 'what's the status of project X?' or 'what did we last talk about in <project>?' — you read the actual transcript instead of relying on memory. Resolution: pass `project` (fuzzy name) and Seashell follows the project's `.seashell-inbox/primary-session.txt` pointer (or falls back to the largest .jsonl in that project's Claude Code dir). Or pass `session_id` (full UUID or prefix) for direct lookup. Returns formatted user/assistant turns; tool calls are flagged with `[used: <tool>]` and thinking blocks with `[thought]`. Long messages auto-truncate.",
+                    description: "Read the most recent N turns of an AI coding session transcript without resuming it. Supports Claude Code, Codex CLI, Cursor, and Gemini / Antigravity sessions via pluggable session providers. Resolution: pass `project` (fuzzy name) and Seashell follows the project's `.seashell-inbox/primary-session.txt` pointer (or falls back to the largest transcript). Or pass `session_id` (full UUID or prefix) for direct lookup. Optionally filter by `provider`.",
                     inputSchema: .object([
                         "type": .string("object"),
                         "properties": .object([
-                            "project":        .object(["type": .string("string"), "description": .string("Project name to look up (fuzzy-matched against the basename of every Claude Code project dir). Resolved to the project's primary session.")]),
-                            "session_id":     .object(["type": .string("string"), "description": .string("Full session UUID or unique prefix. Takes precedence over `project` if both given.")]),
-                            "last_n":         .object(["type": .string("string"), "description": .string("How many recent user/assistant turns to return (1-200, default: 30). Tool-result-only turns and unrelated metadata lines are skipped automatically.")]),
-                            "max_body_chars": .object(["type": .string("string"), "description": .string("Per-message body truncation (80-5000, default: 800). Long messages get a '… (truncated, N more chars)' suffix.")])
+                            "project":        .object(["type": .string("string"), "description": .string("Project name to look up (fuzzy-matched against session labels, titles, and working directories).")]),
+                            "session_id":     .object(["type": .string("string"), "description": .string("Full session ID or unique prefix. Takes precedence over `project` if both given.")]),
+                            "provider":       .object(["type": .string("string"), "description": .string("Optional provider filter: 'all' (default), 'claude-code', 'codex', 'cursor', or 'gemini'.")]),
+                            "last_n":         .object(["type": .string("integer"), "description": .string("How many recent user/assistant turns to return (1-200, default: 30).")]),
+                            "max_body_chars": .object(["type": .string("integer"), "description": .string("Per-message body truncation (80-5000, default: 800).")])
                         ]),
                         "required": .array([])
                     ])
@@ -1691,8 +1696,8 @@ struct Seashell: AsyncParsableCommand {
             // Check if it's a port binding error
             if let error = error as? NIOCore.IOError, error.errnoCode == EADDRINUSE {
                 logger.error("Port \(actualPort) is already in use. Please stop any existing instances or use a different port.")
-                print("\n❌ Error: Port \(actualPort) is already in use.")
-                print("Try: lsof -i :\(actualPort) to find the process using this port")
+                writeToStandardError("\n❌ Error: Port \(actualPort) is already in use.")
+                writeToStandardError("Try: lsof -i :\(actualPort) to find the process using this port")
                 Foundation.exit(1)
             }
             

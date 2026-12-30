@@ -312,44 +312,30 @@ private func runWsh(_ args: [String]) async throws -> String {
                       userInfo: [NSLocalizedDescriptionKey: "wsh not found at \(wshPath)"])
     }
 
-    return try await withCheckedThrowingContinuation { continuation in
-        DispatchQueue.global().async {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: wshPath)
-            process.arguments = args
-            process.environment = ProcessInfo.processInfo.environment
+    let result = try await ProcessRunner.run(
+        executablePath: wshPath,
+        arguments: args,
+        environment: ProcessInfo.processInfo.environment,
+        timeout: 30
+    )
 
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError  = errPipe
+    if result.timedOut {
+        throw NSError(
+            domain: "wsh",
+            code: -1,
+            userInfo: [NSLocalizedDescriptionKey: "wsh timed out after 30s"]
+        )
+    }
 
-            do {
-                try process.run()
-                process.waitUntilExit()
-
-                let out = String(
-                    data: outPipe.fileHandleForReading.readDataToEndOfFile(),
-                    encoding: .utf8
-                ) ?? ""
-                let err = String(
-                    data: errPipe.fileHandleForReading.readDataToEndOfFile(),
-                    encoding: .utf8
-                ) ?? ""
-
-                if process.terminationStatus == 0 {
-                    continuation.resume(returning: out.trimmingCharacters(in: .whitespacesAndNewlines))
-                } else {
-                    let msg = err.isEmpty ? out : err
-                    continuation.resume(throwing: NSError(
-                        domain: "wsh", code: Int(process.terminationStatus),
-                        userInfo: [NSLocalizedDescriptionKey: msg.trimmingCharacters(in: .whitespacesAndNewlines)]
-                    ))
-                }
-            } catch {
-                continuation.resume(throwing: error)
-            }
-        }
+    if result.exitCode == 0 {
+        return result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    } else {
+        let msg = result.stderr.isEmpty ? result.stdout : result.stderr
+        throw NSError(
+            domain: "wsh",
+            code: Int(result.exitCode),
+            userInfo: [NSLocalizedDescriptionKey: msg.trimmingCharacters(in: .whitespacesAndNewlines)]
+        )
     }
 }
 

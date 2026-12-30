@@ -138,19 +138,52 @@ actor SSHProfileStore {
 
 // MARK: - SSH Execution Core
 
-/// Execute a command on a remote host via the system SSH binary.
-/// Returns stdout, stderr, and exit code.
-func executeSSHCommand(
+// MARK: - SSH Validation & Argument Building
+
+/// Validate an SSH `host` or `username` against option injection, whitespace,
+/// and control characters.
+func validateSSHTarget(host: String, username: String) throws {
+    try validateSSHField(username, name: "username", disallowAt: false)
+    try validateSSHField(host, name: "host", disallowAt: true)
+}
+
+private func validateSSHField(_ value: String, name: String, disallowAt: Bool) throws {
+    guard !value.isEmpty else {
+        throw SSHError.invalidTarget("\(name) must not be empty")
+    }
+    if value.hasPrefix("-") {
+        throw SSHError.invalidTarget("\(name) must not start with '-' (potential SSH option injection)")
+    }
+    for scalar in value.unicodeScalars {
+        if CharacterSet.whitespacesAndNewlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar) {
+            throw SSHError.invalidTarget("\(name) must not contain whitespace or control characters")
+        }
+    }
+    if disallowAt && value.contains("@") {
+        throw SSHError.invalidTarget("\(name) must not contain '@'")
+    }
+}
+
+/// Build the `/usr/bin/ssh` argument list after validating all connection parameters.
+/// Uses `-l <username> -- <host> <command>` so OpenSSH never parses destination fields as flags.
+func buildSSHArguments(
     host: String,
     username: String,
     command: String,
     port: Int = 22,
     identityFile: String? = nil,
     timeout: Int = 30,
-    logger: Logger
-) async throws -> (output: String, error: String, exitCode: Int32) {
+    fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+) throws -> [String] {
+    try validateSSHTarget(host: host, username: username)
 
-    // Build SSH argument list
+    guard (1...65535).contains(port) else {
+        throw SSHError.invalidPort(port)
+    }
+    guard timeout >= 1 else {
+        throw SSHError.invalidTimeout(timeout)
+    }
+
     var args: [String] = []
 
     // Connection timeout
@@ -170,48 +203,67 @@ func executeSSHCommand(
     // Identity file
     if let keyPath = identityFile {
         let expanded = (keyPath as NSString).expandingTildeInPath
-        guard FileManager.default.fileExists(atPath: expanded) else {
+        guard fileExists(expanded) else {
             throw SSHError.identityFileNotFound(keyPath)
         }
         args += ["-i", expanded]
     }
 
-    // Target
-    args.append("\(username)@\(host)")
+    // Pass username via -l and terminate option parsing with -- before host and command
+    args += ["-l", username, "--", host, command]
 
-    // Remote command
-    args.append(command)
+    return args
+}
+
+/// Execute a command on a remote host via the system SSH binary.
+/// Returns stdout, stderr, and exit code.
+func executeSSHCommand(
+    host: String,
+    username: String,
+    command: String,
+    port: Int = 22,
+    identityFile: String? = nil,
+    timeout: Int = 30,
+    logger: Logger
+) async throws -> (output: String, error: String, exitCode: Int32) {
+    let args = try buildSSHArguments(
+        host: host,
+        username: username,
+        command: command,
+        port: port,
+        identityFile: identityFile,
+        timeout: timeout
+    )
 
     logger.info("SSH: Executing on \(username)@\(host):\(port) — \(command)")
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-    process.arguments = args
+    let result = try await ProcessRunner.run(
+        executablePath: "/usr/bin/ssh",
+        arguments: args,
+        timeout: TimeInterval(timeout)
+    )
 
-    let outPipe = Pipe()
-    let errPipe = Pipe()
-    process.standardOutput = outPipe
-    process.standardError = errPipe
+    if result.timedOut {
+        logger.warning("SSH: Command timed out after \(timeout)s")
+        throw SSHError.timedOut(timeout)
+    }
 
-    try process.run()
-    process.waitUntilExit()
+    logger.info("SSH: Completed with exit code \(result.exitCode)")
 
-    let stdout = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-    let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-    let exitCode = process.terminationStatus
-
-    logger.info("SSH: Completed with exit code \(exitCode)")
-
-    return (stdout, stderr, exitCode)
+    return (result.stdout, result.stderr, result.exitCode)
 }
 
 // MARK: - Errors
 
-enum SSHError: Swift.Error, LocalizedError {
+enum SSHError: Swift.Error, LocalizedError, Equatable {
     case identityFileNotFound(String)
     case missingParameters(String)
     case commandBlocked(String)
     case profileNotFound(String)
+    case invalidTarget(String)
+    case invalidPort(Int)
+    case invalidTimeout(Int)
+    case timedOut(Int)
 
     var errorDescription: String? {
         switch self {
@@ -223,11 +275,30 @@ enum SSHError: Swift.Error, LocalizedError {
             return "Command blocked by security policy: \(cmd)"
         case .profileNotFound(let name):
             return "SSH profile not found: \(name)"
+        case .invalidTarget(let reason):
+            return "Invalid SSH target: \(reason)"
+        case .invalidPort(let port):
+            return "Invalid SSH port: \(port) (expected 1-65535)"
+        case .invalidTimeout(let timeout):
+            return "Invalid SSH timeout: \(timeout) (expected >= 1 second)"
+        case .timedOut(let timeout):
+            return "SSH command timed out after \(timeout)s"
         }
     }
 }
 
 // MARK: - MCP Tool Handlers
+
+/// Parse numeric `port` and `timeout` overrides for `ssh_execute`.
+func parseSSHExecuteNumericArguments(
+    _ arguments: [String: MCP.Value],
+    defaultPort: Int = 22,
+    defaultTimeout: Int = 30
+) -> (port: Int, timeout: Int) {
+    let port = intArgument(arguments, "port") ?? defaultPort
+    let timeout = intArgument(arguments, "timeout") ?? defaultTimeout
+    return (port, timeout)
+}
 
 /// Execute a command on a remote host via SSH
 func handleSSHExecute(params: CallTool.Parameters, logger: Logger, config: Configuration) async -> CallTool.Result {
@@ -260,9 +331,10 @@ func handleSSHExecute(params: CallTool.Parameters, logger: Logger, config: Confi
     // Direct parameters override profile values
     if let v = arguments["host"], case .string(let s) = v { host = s }
     if let v = arguments["username"], case .string(let s) = v { username = s }
-    if let v = arguments["port"], case .string(let s) = v, let p = Int(s) { port = p }
+    let numericArgs = parseSSHExecuteNumericArguments(arguments, defaultPort: port, defaultTimeout: timeout)
+    port = numericArgs.port
+    timeout = numericArgs.timeout
     if let v = arguments["identity_file"], case .string(let s) = v { identityFile = s }
-    if let v = arguments["timeout"], case .string(let s) = v, let t = Int(s) { timeout = t }
 
     guard let finalHost = host else {
         return CallTool.Result(content: [.text("❌ Missing required parameter: 'host' (or use 'profile')")], isError: true)
@@ -342,8 +414,19 @@ func handleSaveSSHProfile(params: CallTool.Parameters, logger: Logger) async -> 
         )
     }
 
-    var port = 22
-    if let v = arguments["port"], case .string(let s) = v, let p = Int(s) { port = p }
+    let port = intArgument(arguments, "port") ?? 22
+
+    do {
+        try validateSSHTarget(host: host, username: username)
+        guard (1...65535).contains(port) else {
+            throw SSHError.invalidPort(port)
+        }
+    } catch {
+        return CallTool.Result(
+            content: [.text("❌ \(error.localizedDescription)")],
+            isError: true
+        )
+    }
 
     var identityFile: String? = nil
     if let v = arguments["identity_file"], case .string(let s) = v { identityFile = s }

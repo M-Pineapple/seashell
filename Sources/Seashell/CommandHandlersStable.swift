@@ -283,20 +283,14 @@ func handleExecuteCommandV2NoMonitoring(params: CallTool.Parameters, logger: Log
     let bashCommand = "bash \(tempScriptFile)"
     let appleScript = createAppleScript(for: preferredTerminal, command: bashCommand)
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-    process.arguments = ["-e", appleScript]
-
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-
     do {
-        try process.run()
-        process.waitUntilExit()
+        let procResult = try await ProcessRunner.run(
+            executablePath: "/usr/bin/osascript",
+            arguments: ["-e", appleScript],
+            timeout: 15
+        )
 
-        if process.terminationStatus == 0 {
+        if !procResult.timedOut && procResult.exitCode == 0 {
             // Command sent successfully
             logger.info("Command sent to \(preferredTerminal.rawValue)")
 
@@ -313,8 +307,7 @@ func handleExecuteCommandV2NoMonitoring(params: CallTool.Parameters, logger: Log
 
             return CallTool.Result(content: [.text(result)], isError: false)
         } else {
-            let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-            let error = String(data: errorData, encoding: .utf8) ?? "Unknown error"
+            let error = procResult.timedOut ? "osascript timed out after 15s" : (procResult.stderr.isEmpty ? "Unknown error" : procResult.stderr)
             logger.error("Failed to send command to \(preferredTerminal.rawValue): \(error)")
 
             // Provide helpful error message
