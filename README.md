@@ -6,6 +6,8 @@
 
 **Resume last night's Claude Code session from any terminal, by name.**
 
+**New in v2.3.0.** `seashell setup` registers the MCP server, wires the hooks and installs the CLI scripts in one step. It backs up each file before changing it and has a `--dry-run` preview. `seashell doctor` runs a read-only health check of your setup. `read_session_transcript` now finds sessions from Claude Code, Codex CLI, Cursor and Gemini or Antigravity. SSH connections are hardened against option injection.
+
 [![Release](https://img.shields.io/github/v/release/M-Pineapple/seashell)](https://github.com/M-Pineapple/seashell/releases/latest)
 [![M-Pineapple/seashell MCP server](https://glama.ai/mcp/servers/M-Pineapple/seashell/badges/score.svg)](https://glama.ai/mcp/servers/M-Pineapple/seashell)
 [![CI](https://img.shields.io/github/actions/workflow/status/M-Pineapple/seashell/ci.yml?label=CI)](https://github.com/M-Pineapple/seashell/actions/workflows/ci.yml)
@@ -17,7 +19,7 @@
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/m-pineapple/seashell)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/mpineapple)
 
-An MCP server + shell toolkit that bridges [Wave Terminal](https://github.com/wavetermdev/waveterm), Claude Desktop, and Claude Code — turning multi-tab terminal work into seamless AI-collaborative coding.
+An MCP server + shell toolkit that bridges [Wave Terminal](https://github.com/wavetermdev/waveterm), Claude Desktop, and Claude Code, turning multi-tab terminal work into seamless AI-collaborative coding.
 
 [Quick start](#quick-start) · [Installation](#installation) · [Commands](#commands-youll-use-every-day) · [Limitations](#limitations) · [FAQ](#faq)
 
